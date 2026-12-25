@@ -7,9 +7,21 @@ export function buildApp({ billing, log = console, rateLimit = 30, rateWindowMs 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use((_req, res, next) => {
+    res.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'no-referrer');
     res.set('X-Frame-Options', 'DENY');
+    res.set('Cross-Origin-Opener-Policy', 'same-origin');
+    res.set('Cross-Origin-Resource-Policy', 'same-origin');
+    res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
+    res.set(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://checkout.stripe.com; form-action 'self' https://checkout.stripe.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+    );
+    next();
+  });
+  app.use('/v1/billing', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
     next();
   });
   app.use(express.json({ limit: '4kb' }));

@@ -77,6 +77,7 @@ export function createBilling({ stripe, baseUrl, signer, now = () => Date.now() 
   function signed(key, device, lic, devicesUsed) {
     const payload = {
       v: 1,
+      nonce: crypto.randomBytes(16).toString('hex'),
       account: accountHash(key),
       device,
       ...lic,

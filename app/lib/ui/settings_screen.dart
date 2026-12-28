@@ -3,10 +3,16 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app_state.dart';
+import '../core/command_center.dart';
 import '../core/fhir.dart';
+import '../core/iap_service.dart';
 import '../core/rbac.dart';
+import '../core/safety_engine.dart';
 import '../core/vault.dart';
+import '../core/voice_briefing.dart';
 import 'common.dart';
+import 'subscription_screen.dart';
+import 'voice_briefing_sheet.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -45,6 +51,48 @@ class SettingsScreen extends StatelessWidget {
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AuditScreen())),
             ),
             const Divider(),
+            ListTile(
+              leading: const Icon(Icons.record_voice_over_outlined),
+              title: const Text('AI Doctor voice briefings & alerts'),
+              subtitle: Text(
+                '${s.settings.voiceBriefing.persona.label} · ${s.settings.voiceBriefing.languageDisplay} · ${s.settings.voiceBriefing.languageStyle}',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final engine = VoiceBriefingEngine();
+                await showVoiceBriefingSheet(context, state: s, engine: engine);
+                await engine.stop();
+                engine.dispose();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.apartment_outlined),
+              title: const Text('Care setting'),
+              subtitle: Text(s.settings.careSetting.label),
+              trailing: DropdownButton<CareSetting>(
+                value: s.settings.careSetting,
+                underline: const SizedBox(),
+                items: [
+                  for (final c in CareSetting.values)
+                    DropdownMenuItem(value: c, child: Text(c == CareSetting.smallClinic ? 'Small Clinic' : 'Hospital')),
+                ],
+                onChanged: (v) => s.updateSettings((x) => x.careSetting = v ?? x.careSetting),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.public),
+              title: const Text('Clinical guideline jurisdiction'),
+              subtitle: Text(s.settings.jurisdiction.label),
+              trailing: DropdownButton<ClinicalJurisdiction>(
+                value: s.settings.jurisdiction,
+                underline: const SizedBox(),
+                items: [
+                  for (final j in ClinicalJurisdiction.values)
+                    DropdownMenuItem(value: j, child: Text(j.name.toUpperCase())),
+                ],
+                onChanged: (v) => s.updateSettings((x) => x.jurisdiction = v ?? x.jurisdiction),
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.hub_outlined),
               title: const Text('FHIR export profile'),
@@ -150,10 +198,26 @@ class SettingsScreen extends StatelessWidget {
               },
             ),
             const Divider(),
+            const ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text('About ClinicBridge AI'),
+              subtitle: Text(
+                'Voice-first and text-enabled Conversational Clinical Assistant & Patient Safety Platform for small outpatient clinics and hospitals. '
+                'Includes 5-mode AI clinical assistant, deterministic clinical calculators, closed-loop responsibility tracking, predictive workflow safety, '
+                'multi-source medication reconciliation, multilingual patient teach-back, HL7/FHIR reliability monitoring, and live PubMed/guideline research. '
+                'All clinical decisions, prescriptions, notes, and task closures require licensed clinician review and approval.',
+              ),
+              isThreeLine: true,
+            ),
             ListTile(
               leading: const Icon(Icons.policy_outlined),
               title: const Text('Privacy policy'),
-              onTap: () => launchUrl(Uri.parse('https://chazric.github.io/Clinicbridge/privacy.html')),
+              onTap: () => launchUrl(Uri.parse(privacyPolicyUrl)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: const Text('Terms of Use (EULA)'),
+              onTap: () => launchUrl(Uri.parse(termsOfUseUrl)),
             ),
             ListTile(
               leading: const Icon(Icons.mail_outline),
@@ -205,12 +269,16 @@ class _LicenceTile extends StatelessWidget {
   final AppState s;
 
   String _summary() {
+    if (s.hasAppleSubscription) {
+      final plan = s.settings.appleSubscriptionProductId == clinicBridgeProAnnualId ? 'Annual' : 'Monthly';
+      return 'Active App Store subscription ($plan). Tap to manage or restore.';
+    }
     final l = s.licence;
     if (s.settings.licenceKey.isEmpty || l == null) {
-      return 'Synthetic demo only. Enter your clinic\'s licence key to record real patients.';
+      return 'Synthetic demo only. Start a 14-day free trial or enter a clinic licence key.';
     }
     if (!s.licensed) {
-      return 'Licence ${l.status == 'inactive' ? 'inactive' : 'expired'}. Ask your clinic administrator to renew, then tap Refresh.';
+      return 'Licence ${l.status == 'inactive' ? 'inactive' : 'expired'}. Subscribe or refresh your clinic licence.';
     }
     final until = l.expiresAt == null ? '' : ' until ${fmtTime(l.expiresAt!)}';
     return '${l.status == 'trialing' ? 'Free trial' : 'Active'}$until · ${l.devicesUsed}/${l.seats} seat(s) in use';
@@ -218,53 +286,12 @@ class _LicenceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasKey = s.settings.licenceKey.isNotEmpty;
     return ListTile(
-      leading: Icon(s.licensed ? Icons.verified_user : Icons.verified_user_outlined, color: s.licensed ? Colors.teal : null),
-      title: const Text('Licence'),
+      leading: Icon(s.licensed ? Icons.verified_user : Icons.workspace_premium_outlined, color: s.licensed ? Colors.teal : null),
+      title: const Text('Subscription & licence'),
       subtitle: Text(_summary()),
-      onTap: () => showModalBottomSheet<void>(
-        context: context,
-        builder: (ctx) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(
-              leading: const Icon(Icons.key),
-              title: Text(hasKey ? 'Change licence key' : 'Enter licence key'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                final key = await promptText(context, 'Clinic licence key', hint: 'CB-XXXX-XXXX-XXXX-XXXX');
-                if (key == null || !context.mounted) return;
-                await guarded(context, () => s.activateLicence(key), success: 'Licence activated on this device.');
-              },
-            ),
-            if (hasKey)
-              ListTile(
-                leading: const Icon(Icons.refresh),
-                title: const Text('Refresh licence'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await guarded(context, () => s.refreshLicence(), success: 'Licence refreshed.');
-                },
-              ),
-            if (hasKey)
-              ListTile(
-                leading: const Icon(Icons.phonelink_erase),
-                title: const Text('Remove licence from this device'),
-                subtitle: const Text('Frees the seat for another clinician.'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await guarded(context, () => s.removeLicence(), success: 'Licence removed.');
-                },
-              ),
-            const ListTile(
-              dense: true,
-              leading: Icon(Icons.info_outline),
-              title: Text('Licences are issued to your clinic by RED REISHI LLC. Only the licence key and a random '
-                  'install id are sent to the licence server; no patient information is ever sent.'),
-            ),
-          ]),
-        ),
-      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscriptionScreen())),
     );
   }
 }

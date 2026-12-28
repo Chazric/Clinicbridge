@@ -1,4 +1,5 @@
 import { MAX_SEATS, PLANS, TRIAL_DAYS } from './billing.js';
+import { PRESET_LANGUAGE_STYLES, PRESET_LANGUAGES, VOICE_PERSONAS } from './voice.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const usd = (cents) => '$' + (cents / 100).toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -28,7 +29,7 @@ The synthetic demo in the app is always free; a licence lets a clinician record 
 <button type="submit">Start ${TRIAL_DAYS}-day free trial</button><p id="e" class="err"></p>
 <small>You won't be charged until the ${TRIAL_DAYS}-day trial ends; the subscription then renews automatically until cancelled. Cancel anytime from "Manage subscription". By starting a trial you agree to the <a href="https://chazric.github.io/Clinicbridge/terms.html">Terms of Service</a>.</small></form>
 <div class="card"><h2>Hospitals and health systems</h2><p>More than ${MAX_SEATS} clinicians, EHR integration, SSO or a BAA/DPA: <a href="mailto:${SUPPORT}?subject=ClinicBridge%20enterprise">contact us for enterprise pricing</a>.</p></div>
-<p><a href="/manage">Manage an existing subscription</a></p>
+<p><a href="/manage">Manage an existing subscription</a> · <a href="/voice">AI Doctor Voice Briefings &amp; Alerts</a></p>
 <script>document.getElementById('f').onsubmit=async function(ev){ev.preventDefault();var e=document.getElementById('e');e.textContent='';
 var b=ev.target.querySelector('button');b.disabled=true;try{var fd=new FormData(ev.target);
 var r=await fetch('/v1/billing/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan:fd.get('plan'),seats:fd.get('seats'),email:fd.get('email')})});
@@ -51,3 +52,104 @@ try{var r=await fetch('/v1/billing/portal',{method:'POST',headers:{'Content-Type
 var j=await r.json();if(!r.ok)throw new Error(j.error||'Not found');location.href=j.url}catch(x){e.textContent=x.message}};</script>`);
 
 export const errorPage = (msg) => page('ClinicBridge billing', `<h1>Something went wrong</h1><p>${esc(msg)}</p><p><a href="/">Back to plans</a></p>`);
+
+export const voicePage = () => page('ClinicBridge AI — Voice Briefings & Alerts', `
+<h1>AI Assistant Doctor — Multilingual Voice Briefings &amp; Alerts</h1>
+<p>Choose your voice persona, any language, and any language style or dialect for ClinicBridge AI Doctor briefings and critical clinical alerts. Zero data retention enforced.</p>
+<div class="card">
+  <h2>1. Voice Persona</h2>
+  <div class="plans" id="personas">
+    ${VOICE_PERSONAS.map((p, i) => `
+      <label class="plan">
+        <input type="radio" name="persona" value="${esc(p.id)}"${i === 3 ? ' checked' : ''}>
+        <strong>${esc(p.label)}</strong><br><small>${esc(p.tagline)}</small>
+      </label>`).join('')}
+  </div>
+  <h2>2. Language &amp; Style (Any Language / Any Style)</h2>
+  <label for="langPreset">Preset language</label>
+  <select id="langPreset" style="width:100%;padding:12px;border-radius:10px;border:0;font-size:16px">
+    ${PRESET_LANGUAGES.map((l) => `<option value="${esc(l.code)}">${esc(l.label)} (${esc(l.code)})</option>`).join('')}
+  </select>
+  <label for="customLang">Or type any custom language / BCP-47 locale (e.g. en-IE, es-MX, fr-CA, Yoruba, Cajun French)</label>
+  <input id="customLang" type="text" placeholder="Leave blank to use preset above">
+  <label for="stylePreset">Language style / dialect / register</label>
+  <select id="stylePreset" style="width:100%;padding:12px;border-radius:10px;border:0;font-size:16px">
+    ${PRESET_LANGUAGE_STYLES.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}
+  </select>
+  <label for="customStyle">Or type any custom style (e.g. Warm South Carolina bedside, Fast-paced ER, Formal Parisian)</label>
+  <input id="customStyle" type="text" placeholder="Leave blank to use style above">
+  <label for="rate">Speaking speed: <span id="rateVal">1.00x</span></label>
+  <input id="rate" type="range" min="0.7" max="1.3" step="0.05" value="1.0" style="width:100%">
+  <label><input id="autoSpeak" type="checkbox"> Auto-read AI Doctor responses</label>
+  <label><input id="autoAlerts" type="checkbox" checked> Auto-speak critical clinical alerts</label>
+  <label for="urgency">Preview urgency</label>
+  <select id="urgency" style="width:100%;padding:12px;border-radius:10px;border:0;font-size:16px">
+    <option value="routine">Routine Briefing</option>
+    <option value="high">High Priority Update</option>
+    <option value="critical">Critical Clinical Alert</option>
+  </select>
+  <label for="sample">Clinical briefing text</label>
+  <input id="sample" type="text" value="Patient eGFR dropped to 34. Metformin and NSAID combination flagged for renal safety review.">
+  <button type="button" id="previewBtn">Preview Voice Briefing</button>
+  <button type="button" id="saveBtn" style="background:#38bdf8">Save Preferences</button>
+  <p id="status" class="muted"></p>
+  <p id="err" class="err"></p>
+</div>
+<p><a href="/">Back to ClinicBridge AI</a></p>
+<script>
+const rateEl = document.getElementById('rate');
+const rateVal = document.getElementById('rateVal');
+rateEl.oninput = () => { rateVal.textContent = Number(rateEl.value).toFixed(2) + 'x'; };
+function currentPayload() {
+  const persona = document.querySelector('input[name="persona"]:checked').value;
+  const language = document.getElementById('customLang').value.trim() || document.getElementById('langPreset').value;
+  const language_style = document.getElementById('customStyle').value.trim() || document.getElementById('stylePreset').value;
+  return {
+    persona,
+    language,
+    language_style,
+    speech_rate: Number(rateEl.value),
+    auto_speak_assistant: document.getElementById('autoSpeak').checked,
+    auto_speak_critical_alerts: document.getElementById('autoAlerts').checked,
+  };
+}
+document.getElementById('saveBtn').onclick = async () => {
+  const st = document.getElementById('status'), er = document.getElementById('err');
+  st.textContent = ''; er.textContent = '';
+  try {
+    const r = await fetch('/v1/voice/preferences', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(currentPayload()),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'Save failed');
+    st.textContent = 'Saved: ' + j.persona + ' · ' + j.language + ' · ' + j.language_style + ' (zero-data-retention active)';
+  } catch (e) { er.textContent = e.message; }
+};
+document.getElementById('previewBtn').onclick = async () => {
+  const st = document.getElementById('status'), er = document.getElementById('err');
+  st.textContent = ''; er.textContent = '';
+  try {
+    const p = currentPayload();
+    const r = await fetch('/v1/voice/briefing', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...p, urgency: document.getElementById('urgency').value, text: document.getElementById('sample').value }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'Briefing failed');
+    st.textContent = '[' + j.persona_label + ' · ' + j.language + ' · ' + j.language_style + '] ' + j.script;
+    if (j.audio_base64 && j.audio_mime) {
+      new Audio('data:' + j.audio_mime + ';base64,' + j.audio_base64).play();
+    } else if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(j.script);
+      u.lang = j.language;
+      u.pitch = j.pitch;
+      u.rate = Math.min(2, Math.max(0.5, j.speech_rate_multiplier));
+      window.speechSynthesis.speak(u);
+    }
+  } catch (e) { er.textContent = e.message; }
+};
+</script>`);

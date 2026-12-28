@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'core/app_state.dart';
+import 'core/iap_service.dart';
 import 'core/platform_services.dart';
 import 'core/vault.dart';
 import 'demo/synthetic_data.dart';
@@ -57,16 +58,19 @@ class _ClinicBridgeAppState extends State<ClinicBridgeApp> with WidgetsBindingOb
   bool _locked = true;
   DateTime? _backgroundedAt;
   final _translator = OnDeviceTranslation();
+  late final IapService _iap = IapService(onEntitled: widget.state.activateAppleSubscription);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.state.applyRetention();
+    unawaited(_iap.initialize());
   }
 
   @override
   void dispose() {
+    _iap.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -110,6 +114,7 @@ class _ClinicBridgeAppState extends State<ClinicBridgeApp> with WidgetsBindingOb
       vault: widget.vault,
       pin: widget.pin,
       translator: _translator,
+      iap: _iap,
       biometric: widget.biometric,
       onLock: _lock,
       child: MaterialApp(

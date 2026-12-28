@@ -88,8 +88,47 @@ class CaseMemory {
     activeDraft = null;
   }
 
+  static final RegExp _clauseSplit = RegExp(
+    r'[.!?\n;]+|\b(?:but|however|although|except|though|yet)\b',
+    caseSensitive: false,
+  );
+  static final RegExp _negationCue = RegExp(
+    r'\b(?:no|not|denies|denied|deny|without|negative\s+for|rules?\s+out|ruled\s+out|absent|absence\s+of|free\s+of|never|neither|nor|none|stopped|discontinued|off|held|holding|avoid|avoids|doesn\x27?t\s+(?:have|take)|does\s+not\s+(?:have|take))\b',
+    caseSensitive: false,
+  );
+  static final RegExp _affirmationReset = RegExp(
+    r'\b(?:has|have|had|reports?|reported|reporting|presents?\s+with|presenting\s+with|complains?\s+of|taking|takes|takes\s+daily|started|prescribed|positive\s+for|confirmed|diagnosed\s+with|with\s+active)\b',
+    caseSensitive: false,
+  );
+  static final RegExp _trailingNegation = RegExp(
+    r'^\s*(?:is|was|are|were)?\s*(?:absent|negative|ruled\s+out|denied|unlikely|resolved|discontinued|stopped|held)\b',
+    caseSensitive: false,
+  );
+
+  /// Returns true only when [term] appears in [text] in a non-negated clinical context.
+  /// Prevents ruled-out findings ("denies chest pain, no fever, not on warfarin") from
+  /// being recorded as present in CaseMemory.
+  static bool isTermAffirmed(String text, String term) {
+    final termRe = RegExp('\\b${RegExp.escape(term)}\\b', caseSensitive: false);
+    for (final clause in text.split(_clauseSplit)) {
+      for (final match in termRe.allMatches(clause)) {
+        final before = clause.substring(0, match.start);
+        final after = clause.substring(match.end);
+        if (_trailingNegation.hasMatch(after)) continue;
+
+        final negMatches = _negationCue.allMatches(before).toList();
+        if (negMatches.isEmpty) return true;
+
+        final lastNegEnd = negMatches.last.end;
+        final afterNeg = before.substring(lastNegEnd);
+        if (_affirmationReset.hasMatch(afterNeg)) return true;
+      }
+    }
+    return false;
+  }
+
   /// Extracts structured clinical facts from natural conversational language
-  /// without ever inventing unstated findings.
+  /// without ever inventing unstated findings or recording negated/ruled-out terms.
   void ingestText(String text) {
     final lower = text.toLowerCase();
 
@@ -117,27 +156,35 @@ class CaseMemory {
       egfr = double.tryParse(egfrMatch.group(1)!);
     }
 
-    // Conditions
+    // Conditions (negation-aware)
     const condTerms = [
       'diabetic', 'diabetes', 'hypertensive', 'hypertension', 'ckd', 'kidney',
       'heart failure', 'chf', 'afib', 'atrial fibrillation', 'copd', 'asthma',
       'pneumonia', 'influenza', 'sepsis', 'pregnant', 'pregnancy',
     ];
     for (final c in condTerms) {
-      if (lower.contains(c)) conditions.add(c);
+      if (isTermAffirmed(text, c)) {
+        conditions.add(c);
+      } else if (RegExp('\\b${RegExp.escape(c)}\\b', caseSensitive: false).hasMatch(lower)) {
+        conditions.remove(c);
+      }
     }
 
-    // Symptoms / red flags
+    // Symptoms / red flags (negation-aware)
     const sympTerms = [
       'chest pain', 'shortness of breath', 'dyspnea', 'abdominal pain',
       'abdominal discomfort', 'fever', 'confusion', 'syncope', 'weakness',
       'cough', 'dizziness', 'edema', 'bleeding', 'headache', 'hypotension',
     ];
     for (final s in sympTerms) {
-      if (lower.contains(s)) symptoms.add(s);
+      if (isTermAffirmed(text, s)) {
+        symptoms.add(s);
+      } else if (RegExp('\\b${RegExp.escape(s)}\\b', caseSensitive: false).hasMatch(lower)) {
+        symptoms.remove(s);
+      }
     }
 
-    // Known medications from DrugKnowledge
+    // Known medications from DrugKnowledge (negation-aware)
     final allDrugs = <String>{
       ...DrugKnowledge.renalAlerts.keys,
       ...DrugKnowledge.qtcProlonging,
@@ -146,8 +193,10 @@ class CaseMemory {
       for (final v in DrugKnowledge.allergyClasses.values) ...v,
     };
     for (final d in allDrugs) {
-      if (RegExp('\\b${RegExp.escape(d)}\\b', caseSensitive: false).hasMatch(lower)) {
+      if (isTermAffirmed(text, d)) {
         medications.add(d);
+      } else if (RegExp('\\b${RegExp.escape(d)}\\b', caseSensitive: false).hasMatch(lower)) {
+        medications.remove(d);
       }
     }
   }

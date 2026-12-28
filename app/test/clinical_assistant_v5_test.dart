@@ -227,5 +227,37 @@ void main() {
       expect(restored.integrationMessages.length, 1);
       expect(restored.verifyAuditChain(), -1);
     });
+
+    test('CaseMemory negation parser never records ruled-out symptoms, conditions, or medications', () {
+      final mem = CaseMemory();
+      mem.ingestText('denies chest pain, no fever, no confusion. Not on warfarin. No history of diabetes.');
+      expect(mem.symptoms, isNot(contains('chest pain')));
+      expect(mem.symptoms, isNot(contains('fever')));
+      expect(mem.symptoms, isNot(contains('confusion')));
+      expect(mem.medications, isNot(contains('warfarin')));
+      expect(mem.conditions, isNot(contains('diabetes')));
+
+      final mixed = CaseMemory();
+      mixed.ingestText(
+        'Patient presents with cough and fever, denies chest pain or dyspnea. '
+        'Taking metformin, stopped ibuprofen. Has hypertension, but no diabetes.',
+      );
+      expect(mixed.symptoms, containsAll(['cough', 'fever']));
+      expect(mixed.symptoms, isNot(contains('chest pain')));
+      expect(mixed.symptoms, isNot(contains('dyspnea')));
+      expect(mixed.medications, contains('metformin'));
+      expect(mixed.medications, isNot(contains('ibuprofen')));
+      expect(mixed.conditions, contains('hypertension'));
+      expect(mixed.conditions, isNot(contains('diabetes')));
+
+      // Trailing negation & multi-turn correction
+      final trailing = CaseMemory();
+      trailing.ingestText('Chest pain ruled out; fever absent; warfarin discontinued.');
+      expect(trailing.symptoms, isEmpty);
+      expect(trailing.medications, isNot(contains('warfarin')));
+
+      mixed.ingestText('Correction: patient is not on metformin.');
+      expect(mixed.medications, isNot(contains('metformin')));
+    });
   });
 }

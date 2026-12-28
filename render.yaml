@@ -16,3 +16,8 @@ services:
         sync: false
       - key: PUBLIC_BASE_URL
         sync: false
+      # Optional neural TTS providers for /v1/voice/briefing (when unset, server falls back cleanly to device_tts)
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

@@ -4,6 +4,7 @@ import '../core/interpreter.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
 import '../core/workflow_intel.dart';
+import 'assessment_screen.dart';
 import 'common.dart';
 import 'handoff_screen.dart';
 import 'patient_screen.dart';
@@ -30,6 +31,11 @@ class HomeScreen extends StatelessWidget {
               Text('${u.name} · ${u.role.label}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
             ]),
             actions: [
+              IconButton(
+                tooltip: 'Bedside assessments',
+                icon: const Icon(Icons.fact_check_outlined),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BedsideAssessmentScreen())),
+              ),
               IconButton(tooltip: 'Lock', icon: const Icon(Icons.lock), onPressed: svc.onLock),
               IconButton(
                 tooltip: 'Settings & governance',

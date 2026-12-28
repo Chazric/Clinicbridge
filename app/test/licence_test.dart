@@ -133,4 +133,21 @@ void main() {
     expect(() => s.activateLicence('hello'), throwsA(isA<LicenceException>()));
     expect(srv.calls, isEmpty);
   });
+
+  test('Apple subscription unlocks real-patient registration and persists', () async {
+    expect(s.licensed, isFalse);
+    await s.activateAppleSubscription('com.redreishi.clinicbridge.pro.monthly');
+    expect(s.hasAppleSubscription, isTrue);
+    expect(s.licensed, isTrue);
+    await _register(s);
+    expect(s.patients.last.synthetic, isFalse);
+    expect(s.audit.any((a) => a.action == 'apple-subscription-activated'), isTrue);
+
+    final restored = AppState(licenceVerifier: LicenceVerifier(publicKeyHex: srv.publicHex))..loadJson(s.toJson());
+    expect(restored.hasAppleSubscription, isTrue);
+    expect(restored.licensed, isTrue);
+
+    await s.clearAppleSubscription();
+    expect(s.licensed, isFalse);
+  });
 }

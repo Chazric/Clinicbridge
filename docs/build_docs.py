@@ -157,7 +157,7 @@ d = new('App Store & Google Play Listings', 'Copy-ready metadata for App Store C
 section(d, 'Common', [
     ('App name:', 'ClinicBridge AI'),
     ('Subtitle (iOS, 30):', 'Clinical encounters & handoff'),
-    ('Short description (Play, 80):', 'Interpreter, clinical truth ledger and safe handoff for clinicians.'),
+    ('Short description (Play, 80):', 'Interpreter, bedside assessments, truth ledger and safe handoff for clinicians.'),
     ('Bundle / package ID:', 'com.redreishi.clinicbridge'),
     ('Category:', 'Medical (primary), Productivity (secondary)'),
     ('Age rating:', '17+ (iOS: Medical/Treatment Information) / Play: Everyone with medical content — target audience: healthcare professionals 18+'),
@@ -178,6 +178,12 @@ section(d, 'Full description', para=(
     '• CLINICAL TRUTH LEDGER — every fact shows where it came from (patient-reported, clinician-observed, imported, '
     'AI-generated, translated), who recorded it, when, and every change since. Machine-generated content stays '
     'labelled until a clinician approves it.\n'
+    '• BEDSIDE ASSESSMENTS (LOOK · FEEL · LISTEN), MANEUVERS & DROPLET/HYDRATION — structured visual, tactile, '
+    'and auditory physical-exam playbooks with "Don\'t Miss" red flags and an abdomen auscultate-first guardrail '
+    'across Cardiovascular, Respiratory, Abdominal, Musculoskeletal, ENT & Swallowing, Neurology, and Dermatology '
+    '(Emergency Department, Private Office, and Hospital Bedside), plus 18 targeted bedside maneuvers, an '
+    'Influenza A Droplet Precautions & Bedside Hydration checklist (central skin turgor and paired hydration clues), '
+    'and contextual blood pressure/hold-parameter logging directly into the Clinical Truth Ledger.\n'
     '• SAFE HANDOFF — SBAR and I-PASS handoffs with outstanding tasks, pending results and medication/allergy '
     'verification. Responsibility only transfers when the receiving clinician accepts.\n'
     '• WORKFLOW ALERTS — missing allergies, weight, code status, consent or identity; allergy–medicine conflicts; '

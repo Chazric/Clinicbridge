@@ -4,9 +4,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app_state.dart';
 import '../core/fhir.dart';
+import '../core/iap_service.dart';
 import '../core/rbac.dart';
 import '../core/vault.dart';
 import 'common.dart';
+import 'subscription_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -153,7 +155,12 @@ class SettingsScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.policy_outlined),
               title: const Text('Privacy policy'),
-              onTap: () => launchUrl(Uri.parse('https://chazric.github.io/Clinicbridge/privacy.html')),
+              onTap: () => launchUrl(Uri.parse(privacyPolicyUrl)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: const Text('Terms of Use (EULA)'),
+              onTap: () => launchUrl(Uri.parse(termsOfUseUrl)),
             ),
             ListTile(
               leading: const Icon(Icons.mail_outline),
@@ -205,12 +212,16 @@ class _LicenceTile extends StatelessWidget {
   final AppState s;
 
   String _summary() {
+    if (s.hasAppleSubscription) {
+      final plan = s.settings.appleSubscriptionProductId == clinicBridgeProAnnualId ? 'Annual' : 'Monthly';
+      return 'Active App Store subscription ($plan). Tap to manage or restore.';
+    }
     final l = s.licence;
     if (s.settings.licenceKey.isEmpty || l == null) {
-      return 'Synthetic demo only. Enter your clinic\'s licence key to record real patients.';
+      return 'Synthetic demo only. Start a 14-day free trial or enter a clinic licence key.';
     }
     if (!s.licensed) {
-      return 'Licence ${l.status == 'inactive' ? 'inactive' : 'expired'}. Ask your clinic administrator to renew, then tap Refresh.';
+      return 'Licence ${l.status == 'inactive' ? 'inactive' : 'expired'}. Subscribe or refresh your clinic licence.';
     }
     final until = l.expiresAt == null ? '' : ' until ${fmtTime(l.expiresAt!)}';
     return '${l.status == 'trialing' ? 'Free trial' : 'Active'}$until · ${l.devicesUsed}/${l.seats} seat(s) in use';
@@ -218,53 +229,12 @@ class _LicenceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasKey = s.settings.licenceKey.isNotEmpty;
     return ListTile(
-      leading: Icon(s.licensed ? Icons.verified_user : Icons.verified_user_outlined, color: s.licensed ? Colors.teal : null),
-      title: const Text('Licence'),
+      leading: Icon(s.licensed ? Icons.verified_user : Icons.workspace_premium_outlined, color: s.licensed ? Colors.teal : null),
+      title: const Text('Subscription & licence'),
       subtitle: Text(_summary()),
-      onTap: () => showModalBottomSheet<void>(
-        context: context,
-        builder: (ctx) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(
-              leading: const Icon(Icons.key),
-              title: Text(hasKey ? 'Change licence key' : 'Enter licence key'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                final key = await promptText(context, 'Clinic licence key', hint: 'CB-XXXX-XXXX-XXXX-XXXX');
-                if (key == null || !context.mounted) return;
-                await guarded(context, () => s.activateLicence(key), success: 'Licence activated on this device.');
-              },
-            ),
-            if (hasKey)
-              ListTile(
-                leading: const Icon(Icons.refresh),
-                title: const Text('Refresh licence'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await guarded(context, () => s.refreshLicence(), success: 'Licence refreshed.');
-                },
-              ),
-            if (hasKey)
-              ListTile(
-                leading: const Icon(Icons.phonelink_erase),
-                title: const Text('Remove licence from this device'),
-                subtitle: const Text('Frees the seat for another clinician.'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await guarded(context, () => s.removeLicence(), success: 'Licence removed.');
-                },
-              ),
-            const ListTile(
-              dense: true,
-              leading: Icon(Icons.info_outline),
-              title: Text('Licences are issued to your clinic by RED REISHI LLC. Only the licence key and a random '
-                  'install id are sent to the licence server; no patient information is ever sent.'),
-            ),
-          ]),
-        ),
-      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscriptionScreen())),
     );
   }
 }

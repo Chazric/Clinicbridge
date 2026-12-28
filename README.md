@@ -8,6 +8,7 @@ Publisher: RED REISHI LLC · Bundle/package ID: `com.redreishi.clinicbridge` · 
 **Status: v1 prototype.** Device-only (no backend, no EHR connection), synthetic demo data, not a medical device, not hospital-certified.
 
 ## Features
+- **Bedside assessments (Look · Feel · Listen), targeted maneuvers & Droplet/Hydration modules** – structured visual, tactile, and auditory exam playbooks with "Don't Miss" red flags and an abdomen auscultate-first sequence guardrail across all 7 organ systems (Cardiovascular, Respiratory, Abdominal, Musculoskeletal, ENT & Swallowing, Neurology, Dermatology) in ER, Private Office, and Hospital Bedside settings, plus 18 targeted bedside maneuvers, an interactive Influenza A Droplet Precautions & Bedside Hydration checklist (central skin turgor + paired hydration/airway clues), and contextual BP/hold-parameter logging directly into the Clinical Truth Ledger.
 - **Clinical Truth Ledger** – provenance (patient-reported / clinician-observed / imported / AI-generated / translated / clinician-approved), verification state, append-only SHA-256 hash chain, amend/dispute/entered-in-error with reasons.
 - **Medical interpreter** – 22 languages + dialects, on-device speech & ML Kit translation, back-translation, number/unit/drug/negation preservation checks, risk classification, teach-back, human-interpreter escalation (mandatory for consent & serious news).
 - **Handoff** – SBAR and I-PASS, sender section review, meds/allergy verification, named-receiver acceptance, responsibility transfer only on acceptance, audit history.

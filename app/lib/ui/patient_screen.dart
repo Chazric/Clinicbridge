@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
 import '../core/workflow_intel.dart';
+import 'assessment_screen.dart';
 import 'common.dart';
 import 'handoff_screen.dart';
 import 'interpreter_screen.dart';
@@ -25,7 +26,7 @@ class PatientScreen extends StatelessWidget {
         final p = s.patient(e.patientId);
         final alerts = s.alerts(encounterId);
         return DefaultTabController(
-          length: 5,
+          length: 6,
           child: Scaffold(
             appBar: AppBar(
               title: Text(p.fullName),
@@ -52,6 +53,7 @@ class PatientScreen extends StatelessWidget {
                 indicatorColor: brandTeal,
                 tabs: [
                   const Tab(text: 'Record'),
+                  const Tab(text: 'Assess'),
                   Tab(text: 'Alerts (${alerts.length})'),
                   Tab(text: 'Tasks (${s.tasksFor(encounterId).where((t) => t.isOpen).length})'),
                   const Tab(text: 'Timeline'),
@@ -64,6 +66,7 @@ class PatientScreen extends StatelessWidget {
               Expanded(
                 child: TabBarView(children: [
                   _RecordTab(encounterId: encounterId),
+                  BedsideAssessmentView(encounterId: encounterId),
                   _AlertsTab(alerts: alerts),
                   _TasksTab(encounterId: encounterId),
                   _TimelineTab(encounterId: encounterId),

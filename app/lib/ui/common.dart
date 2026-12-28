@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
+import '../core/iap_service.dart';
 import '../core/interpreter.dart';
 import '../core/models.dart';
 import '../core/vault.dart';
@@ -29,6 +30,7 @@ class Services extends InheritedWidget {
     required this.vault,
     required this.pin,
     required this.translator,
+    required this.iap,
     required this.biometric,
     required this.onLock,
     required super.child,
@@ -38,6 +40,7 @@ class Services extends InheritedWidget {
   final Vault vault;
   final PinGuard pin;
   final TranslationService translator;
+  final IapService iap;
   final Future<bool> Function()? biometric;
   final VoidCallback onLock;
 

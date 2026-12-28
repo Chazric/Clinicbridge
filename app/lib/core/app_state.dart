@@ -20,6 +20,8 @@ class AppSettings {
     this.licenceKey = '',
     this.licenceToken = '',
     this.licenceSig = '',
+    this.appleSubscriptionProductId = '',
+    this.appleSubscriptionActive = false,
     String? deviceId,
   }) : deviceId = deviceId == null || deviceId.isEmpty ? newDeviceId() : deviceId;
 
@@ -36,6 +38,10 @@ class AppSettings {
   String licenceToken;
   String licenceSig;
 
+  /// App Store / StoreKit 2 active subscription entitlement.
+  String appleSubscriptionProductId;
+  bool appleSubscriptionActive;
+
   /// Random per-install id; the only device identifier sent to the licence server.
   String deviceId;
 
@@ -47,6 +53,8 @@ class AppSettings {
         'licenceKey': licenceKey,
         'licenceToken': licenceToken,
         'licenceSig': licenceSig,
+        'appleSubscriptionProductId': appleSubscriptionProductId,
+        'appleSubscriptionActive': appleSubscriptionActive,
         'deviceId': deviceId,
       };
 
@@ -58,6 +66,8 @@ class AppSettings {
         licenceKey: j['licenceKey'] ?? '',
         licenceToken: j['licenceToken'] ?? '',
         licenceSig: j['licenceSig'] ?? '',
+        appleSubscriptionProductId: j['appleSubscriptionProductId'] ?? '',
+        appleSubscriptionActive: j['appleSubscriptionActive'] ?? false,
         deviceId: j['deviceId'] as String?,
       );
 }
@@ -75,9 +85,10 @@ class AppState extends ChangeNotifier {
   final LicenceVerifier _verifier;
   final LicenceTransport _transport;
 
-  /// Verified licence for this device, or null (synthetic demo only).
+  /// Verified licence or App Store subscription for this device, or null (synthetic demo only).
   Licence? licence;
-  bool get licensed => licence?.isActiveFor(settings.deviceId, DateTime.now()) ?? false;
+  bool get hasAppleSubscription => settings.appleSubscriptionActive && settings.appleSubscriptionProductId.isNotEmpty;
+  bool get licensed => (licence?.isActiveFor(settings.deviceId, DateTime.now()) ?? false) || hasAppleSubscription;
 
   final List<Clinician> clinicians = [];
   final List<Patient> patients = [];
@@ -555,6 +566,24 @@ class AppState extends ChangeNotifier {
       ..licenceSig = '';
     licence = null;
     log('licence-removed', 'licence');
+    await commit();
+  }
+
+  /// Activates an App Store / StoreKit 2 subscription entitlement on this device.
+  Future<void> activateAppleSubscription(String productId) async {
+    settings
+      ..appleSubscriptionProductId = productId
+      ..appleSubscriptionActive = true;
+    log('apple-subscription-activated', 'subscription', productId);
+    await commit();
+  }
+
+  /// Clears a locally stored App Store subscription entitlement.
+  Future<void> clearAppleSubscription() async {
+    settings
+      ..appleSubscriptionProductId = ''
+      ..appleSubscriptionActive = false;
+    log('apple-subscription-cleared', 'subscription');
     await commit();
   }
 

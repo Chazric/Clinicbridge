@@ -3,9 +3,11 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app_state.dart';
+import '../core/command_center.dart';
 import '../core/fhir.dart';
 import '../core/iap_service.dart';
 import '../core/rbac.dart';
+import '../core/safety_engine.dart';
 import '../core/vault.dart';
 import 'common.dart';
 import 'subscription_screen.dart';
@@ -47,6 +49,34 @@ class SettingsScreen extends StatelessWidget {
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AuditScreen())),
             ),
             const Divider(),
+            ListTile(
+              leading: const Icon(Icons.apartment_outlined),
+              title: const Text('Care setting'),
+              subtitle: Text(s.settings.careSetting.label),
+              trailing: DropdownButton<CareSetting>(
+                value: s.settings.careSetting,
+                underline: const SizedBox(),
+                items: [
+                  for (final c in CareSetting.values)
+                    DropdownMenuItem(value: c, child: Text(c == CareSetting.smallClinic ? 'Small Clinic' : 'Hospital')),
+                ],
+                onChanged: (v) => s.updateSettings((x) => x.careSetting = v ?? x.careSetting),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.public),
+              title: const Text('Clinical guideline jurisdiction'),
+              subtitle: Text(s.settings.jurisdiction.label),
+              trailing: DropdownButton<ClinicalJurisdiction>(
+                value: s.settings.jurisdiction,
+                underline: const SizedBox(),
+                items: [
+                  for (final j in ClinicalJurisdiction.values)
+                    DropdownMenuItem(value: j, child: Text(j.name.toUpperCase())),
+                ],
+                onChanged: (v) => s.updateSettings((x) => x.jurisdiction = v ?? x.jurisdiction),
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.hub_outlined),
               title: const Text('FHIR export profile'),
@@ -152,6 +182,17 @@ class SettingsScreen extends StatelessWidget {
               },
             ),
             const Divider(),
+            const ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text('About ClinicBridge AI'),
+              subtitle: Text(
+                'Voice-first and text-enabled Conversational Clinical Assistant & Patient Safety Platform for small outpatient clinics and hospitals. '
+                'Includes 5-mode AI clinical assistant, deterministic clinical calculators, closed-loop responsibility tracking, predictive workflow safety, '
+                'multi-source medication reconciliation, multilingual patient teach-back, HL7/FHIR reliability monitoring, and live PubMed/guideline research. '
+                'All clinical decisions, prescriptions, notes, and task closures require licensed clinician review and approval.',
+              ),
+              isThreeLine: true,
+            ),
             ListTile(
               leading: const Icon(Icons.policy_outlined),
               title: const Text('Privacy policy'),

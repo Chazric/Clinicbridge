@@ -5,6 +5,8 @@ import '../core/models.dart';
 import '../core/rbac.dart';
 import '../core/workflow_intel.dart';
 import 'assessment_screen.dart';
+import 'assistant_screen.dart';
+import 'command_center_screen.dart';
 import 'common.dart';
 import 'handoff_screen.dart';
 import 'patient_screen.dart';
@@ -53,6 +55,38 @@ class HomeScreen extends StatelessWidget {
                 )
               : null,
           body: ListView(padding: const EdgeInsets.only(bottom: 90), children: [
+            // Conversational Clinical Assistant & Clinic Hub / Hospital Command Center
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      icon: const Icon(Icons.mic_none),
+                      label: const Text('Ask AI Doctor'),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => AssistantScreen(state: s)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      icon: const Icon(Icons.radar),
+                      label: Text(
+                        '${s.settings.careSetting.hubTitle} (${s.predictiveWarnings().length})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => CommandCenterScreen(state: s)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             if (inbox.isNotEmpty)
               Card(
                 color: Colors.amber.shade50,

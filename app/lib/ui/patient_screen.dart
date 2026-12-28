@@ -7,9 +7,11 @@ import '../core/models.dart';
 import '../core/rbac.dart';
 import '../core/workflow_intel.dart';
 import 'assessment_screen.dart';
+import 'assistant_screen.dart';
 import 'common.dart';
 import 'handoff_screen.dart';
 import 'interpreter_screen.dart';
+import 'patient_safety_tools_screen.dart';
 
 class PatientScreen extends StatelessWidget {
   const PatientScreen({super.key, required this.encounterId});
@@ -31,6 +33,30 @@ class PatientScreen extends StatelessWidget {
             appBar: AppBar(
               title: Text(p.fullName),
               actions: [
+                IconButton(
+                  tooltip: 'Discuss patient with ClinicBridge AI',
+                  icon: const Icon(Icons.mic_none),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AssistantScreen(state: s, initialEncounterId: encounterId),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Safety Timeline, Med Reconciliation & Teach-Back',
+                  icon: const Icon(Icons.shield_outlined),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => PatientSafetyToolsScreen(
+                        state: s,
+                        encounterId: encounterId,
+                        patient: p,
+                      ),
+                    ),
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Interpreter',
                   icon: const Icon(Icons.translate),

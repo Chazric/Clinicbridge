@@ -1,13 +1,17 @@
 # ClinicBridge AI
 
-Clinical encounter management and patient communication platform for iOS and Android (Flutter).
+Voice-first and text-enabled Conversational Clinical Assistant & Patient Safety Platform for **small outpatient clinics and hospitals** (iOS and Android, Flutter).
 Publisher: RED REISHI LLC · Bundle/package ID: `com.redreishi.clinicbridge` · Support: redreishilife+clinicbridge@gmail.com
 
 > Every patient encounter must be understood, communicated, organised and transferred with traceable clinical information.
 
-**Status: v1 prototype.** Device-only (no backend, no EHR connection), synthetic demo data, not a medical device, not hospital-certified.
+**Status: v1.0.0+5.** Device-first with encrypted local vault, synthetic demo mode, and clinician review gates on all AI-assisted documentation and tasks (not a medical device; does not autonomously prescribe or close safety tasks).
 
 ## Features
+- **Voice-First 5-Mode Conversational Clinical Assistant** – Ask ClinicBridge (Q&A & drug safety), Discuss a Patient Case (multi-turn differentials, red flags & missing info), Medical Research Conversation (versioned WHO/US/UK/EU/Canada guidelines + live PubMed lookup), Clinical Dictation & Documentation (SOAP, referrals, discharge summaries with conversational editing and mandatory clinician approval), and Clinical Responsibilities Manager.
+- **Clinic Hub (Small Clinics) & Hospital Command Center** – one-tap care setting switch adapting labels and escalation policies for both small outpatient clinics and multi-ward hospitals, with Predictive Workflow Safety Radar, auditable Safety Performance Reporting, and HL7/FHIR Integration Reliability Monitoring (Sent / Delivered / Acknowledged / Failed / Unconfirmed with duplicate-safe retries).
+- **Deterministic Clinical Calculators & Advanced Drug Safety** – exact CKD-EPI 2021 eGFR, NEWS2, qSOFA, CURB-65, CHA₂DS₂-VASc, and Wells PE calculators, plus renal dosing alerts, ACEi/ARB+diuretic+NSAID "Triple Whammy" AKI detection, QTc stacking, and AGS Beers geriatric screening.
+- **Patient Safety Suite** – chronological Patient Safety Timeline, multi-source Medication Reconciliation (patient history, clinic/hospital, pharmacy, admission, transfer, discharge), and Multilingual Patient Instructions & Teach-Back (tracking delivery separately from confirmed comprehension).
 - **Bedside assessments (Look · Feel · Listen), targeted maneuvers & Droplet/Hydration modules** – structured visual, tactile, and auditory exam playbooks with "Don't Miss" red flags and an abdomen auscultate-first sequence guardrail across all 7 organ systems (Cardiovascular, Respiratory, Abdominal, Musculoskeletal, ENT & Swallowing, Neurology, Dermatology) in ER, Private Office, and Hospital Bedside settings, plus 18 targeted bedside maneuvers, an interactive Influenza A Droplet Precautions & Bedside Hydration checklist (central skin turgor + paired hydration/airway clues), and contextual BP/hold-parameter logging directly into the Clinical Truth Ledger.
 - **Clinical Truth Ledger** – provenance (patient-reported / clinician-observed / imported / AI-generated / translated / clinician-approved), verification state, append-only SHA-256 hash chain, amend/dispute/entered-in-error with reasons.
 - **Medical interpreter** – 22 languages + dialects, on-device speech & ML Kit translation, back-translation, number/unit/drug/negation preservation checks, risk classification, teach-back, human-interpreter escalation (mandatory for consent & serious news).

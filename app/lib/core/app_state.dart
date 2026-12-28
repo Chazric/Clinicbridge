@@ -1,12 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import 'advanced_clinical.dart';
+import 'command_center.dart';
 import 'fhir.dart';
 import 'handoff.dart';
 import 'licence.dart';
 import 'ledger.dart';
 import 'models.dart';
 import 'rbac.dart';
+import 'safety_engine.dart';
 import 'workflow_intel.dart';
 
 typedef Persist = Future<void> Function(Map<String, dynamic> snapshot);
@@ -22,6 +25,8 @@ class AppSettings {
     this.licenceSig = '',
     this.appleSubscriptionProductId = '',
     this.appleSubscriptionActive = false,
+    this.careSetting = CareSetting.smallClinic,
+    this.jurisdiction = ClinicalJurisdiction.us,
     String? deviceId,
   }) : deviceId = deviceId == null || deviceId.isEmpty ? newDeviceId() : deviceId;
 
@@ -42,6 +47,12 @@ class AppSettings {
   String appleSubscriptionProductId;
   bool appleSubscriptionActive;
 
+  /// Care setting: supports both small outpatient clinics and hospitals.
+  CareSetting careSetting;
+
+  /// Jurisdiction for versioned clinical practice guidelines.
+  ClinicalJurisdiction jurisdiction;
+
   /// Random per-install id; the only device identifier sent to the licence server.
   String deviceId;
 
@@ -55,6 +66,8 @@ class AppSettings {
         'licenceSig': licenceSig,
         'appleSubscriptionProductId': appleSubscriptionProductId,
         'appleSubscriptionActive': appleSubscriptionActive,
+        'careSetting': careSetting.name,
+        'jurisdiction': jurisdiction.name,
         'deviceId': deviceId,
       };
 
@@ -68,6 +81,11 @@ class AppSettings {
         licenceSig: j['licenceSig'] ?? '',
         appleSubscriptionProductId: j['appleSubscriptionProductId'] ?? '',
         appleSubscriptionActive: j['appleSubscriptionActive'] ?? false,
+        careSetting: CareSetting.values.firstWhere((c) => c.name == j['careSetting'], orElse: () => CareSetting.smallClinic),
+        jurisdiction: ClinicalJurisdiction.values.firstWhere(
+          (g) => g.name == j['jurisdiction'],
+          orElse: () => ClinicalJurisdiction.us,
+        ),
         deviceId: j['deviceId'] as String?,
       );
 }
@@ -97,6 +115,11 @@ class AppState extends ChangeNotifier {
   final List<ClinicalTask> tasks = [];
   final List<Handoff> handoffs = [];
   final List<AuditEvent> audit = [];
+  final Map<String, ResponsibilityLoop> responsibilityLoops = {};
+  final List<MedicationSourceEntry> medSources = [];
+  final List<MedDiscrepancy> medDiscrepancies = [];
+  final List<PatientCommunication> patientComms = [];
+  final List<IntegrationMessage> integrationMessages = [];
   AppSettings settings = AppSettings();
   Clinician? currentUser;
 
@@ -121,6 +144,11 @@ class AppState extends ChangeNotifier {
         'tasks': tasks.map((t) => t.toJson()).toList(),
         'handoffs': handoffs.map((h) => h.toJson()).toList(),
         'audit': audit.map((a) => a.toJson()).toList(),
+        'responsibilityLoops': responsibilityLoops.values.map((r) => r.toJson()).toList(),
+        'medSources': medSources.map((m) => m.toJson()).toList(),
+        'medDiscrepancies': medDiscrepancies.map((d) => d.toJson()).toList(),
+        'patientComms': patientComms.map((c) => c.toJson()).toList(),
+        'integrationMessages': integrationMessages.map((i) => i.toJson()).toList(),
         'settings': settings.toJson(),
         'currentUser': currentUser?.id,
       };
@@ -147,6 +175,21 @@ class AppState extends ChangeNotifier {
     audit
       ..clear()
       ..addAll(l('audit').map(AuditEvent.fromJson));
+    responsibilityLoops
+      ..clear()
+      ..addEntries(l('responsibilityLoops').map(ResponsibilityLoop.fromJson).map((r) => MapEntry(r.taskId, r)));
+    medSources
+      ..clear()
+      ..addAll(l('medSources').map(MedicationSourceEntry.fromJson));
+    medDiscrepancies
+      ..clear()
+      ..addAll(l('medDiscrepancies').map(MedDiscrepancy.fromJson));
+    patientComms
+      ..clear()
+      ..addAll(l('patientComms').map(PatientCommunication.fromJson));
+    integrationMessages
+      ..clear()
+      ..addAll(l('integrationMessages').map(IntegrationMessage.fromJson));
     settings = j['settings'] == null ? AppSettings() : AppSettings.fromJson(Map<String, dynamic>.from(j['settings']));
     final cu = j['currentUser'];
     currentUser = cu == null ? null : clinicianMap[cu];
@@ -590,6 +633,274 @@ class AppState extends ChangeNotifier {
   Future<void> updateSettings(void Function(AppSettings s) change) async {
     change(settings);
     log('settings-updated', 'settings');
+    await commit();
+  }
+
+  // ---------- Closed-Loop Safety, Timeline, Med Rec, Comms & Integrations ----------
+
+  /// Acknowledges responsibility for a task without marking it completed.
+  Future<void> acknowledgeTask(
+    String taskId, {
+    String? documentedAction,
+    SafetyPriority priority = SafetyPriority.high,
+  }) async {
+    Rbac.require(user.role, Permission.manageTasks);
+    final loop = responsibilityLoops.putIfAbsent(
+      taskId,
+      () => ResponsibilityLoop(
+        taskId: taskId,
+        priority: priority,
+        escalationMinutes: priority.defaultEscalationMinutes,
+      ),
+    );
+    loop.acknowledgedBy = user.id;
+    loop.acknowledgedAt = DateTime.now();
+    if (documentedAction != null && documentedAction.trim().isNotEmpty) {
+      loop.documentedAction = documentedAction.trim();
+    }
+    loop.auditTrail.add(
+      '${DateTime.now().toIso8601String()} Acknowledged by ${user.name}'
+      '${loop.documentedAction != null ? ': ${loop.documentedAction}' : ''}',
+    );
+    log('task-acknowledged', taskId, loop.documentedAction);
+    await commit();
+  }
+
+  /// Approves a clinician-reviewed document draft and saves it to the active encounter ledger.
+  Future<LedgerEntry> approveClinicalDocumentToLedger({
+    required String encounterId,
+    required ClinicalDocumentDraft draft,
+  }) async {
+    Rbac.require(user.role, Permission.verifyEntry);
+    draft.clinicianApproved = true;
+    final e = ledger.record(
+      encounterId: encounterId,
+      category: ItemCategory.note,
+      label: draft.title,
+      value: draft.renderPlainText(),
+      provenance: Provenance.clinicianApproved,
+      author: user,
+      source: 'ClinicBridge AI Dictation (clinician-reviewed & approved)',
+      consentRef: encounter(encounterId).consentRef,
+    );
+    log('doc-approved', e.itemId, draft.title);
+    await commit();
+    return e;
+  }
+
+  List<PredictiveSafetyWarning> predictiveWarnings() {
+    final pMap = {for (final p in patients) p.id: p};
+    return PredictiveSafetyEngine.analyzeAll(
+      encounters: encounters,
+      patientOf: (id) => pMap[id]!,
+      itemsOf: (encId) => items(encId),
+      tasks: tasks,
+      handoffs: handoffs,
+      loops: responsibilityLoops,
+      clinicianOf: clinician,
+      setting: settings.careSetting,
+      failedIntegrationsCount:
+          integrationMessages.where((m) => m.state == MessageDeliveryState.failed).length,
+      unconfirmedIntegrationsCount:
+          integrationMessages.where((m) => m.state == MessageDeliveryState.unconfirmed).length,
+      openMedDiscrepanciesCount: medDiscrepancies.where((d) => !d.isResolved).length,
+    );
+  }
+
+  List<SafetyTimelineEvent> patientSafetyTimeline(String encounterId) {
+    final encHistory = ledger.entries.where((e) => e.encounterId == encounterId).toList();
+    final encTasks = tasks.where((t) => t.encounterId == encounterId).toList();
+    final encHandoffs = handoffs.where((h) => h.encounterId == encounterId).toList();
+    return PredictiveSafetyEngine.buildPatientTimeline(
+      ledgerHistory: encHistory,
+      tasks: encTasks,
+      loops: responsibilityLoops,
+      handoffs: encHandoffs,
+      clinicianOf: clinician,
+    );
+  }
+
+  SafetyPerformanceReport safetyPerformanceReport() => SafetyPerformanceReport.compute(
+        setting: settings.careSetting,
+        encounters: encounters,
+        tasks: tasks,
+        loops: responsibilityLoops,
+        handoffs: handoffs,
+        integrations: integrationMessages,
+        totalPatientComms: patientComms.length,
+        acknowledgedPatientComms:
+            patientComms.where((c) => c.status == CommDeliveryStatus.acknowledged).length,
+      );
+
+  Future<MedicationSourceEntry> addMedicationSource({
+    required String encounterId,
+    required MedSource source,
+    required String drugName,
+    required String doseAndSchedule,
+  }) async {
+    Rbac.require(user.role, Permission.addEntry);
+    final entry = MedicationSourceEntry(
+      id: _uuid.v4(),
+      encounterId: encounterId,
+      source: source,
+      drugName: drugName.trim(),
+      doseAndSchedule: doseAndSchedule.trim(),
+      recordedAt: DateTime.now(),
+      recordedBy: user.id,
+    );
+    medSources.add(entry);
+    log('med-source-added', entry.id, '${source.label}: ${entry.drugName}');
+    await commit();
+    return entry;
+  }
+
+  Future<List<MedDiscrepancy>> runMedicationReconciliation(
+    String encounterId, {
+    double? egfr,
+    int? ageYears,
+  }) async {
+    Rbac.require(user.role, Permission.addEntry);
+    final encSources = medSources.where((m) => m.encounterId == encounterId).toList();
+    final ledgerMeds = items(encounterId)
+        .where((i) => i.category == ItemCategory.medication)
+        .map((i) => MedicationSourceEntry(
+              id: 'ledger_${i.entryId}',
+              encounterId: encounterId,
+              source: MedSource.hospitalRecord,
+              drugName: i.label,
+              doseAndSchedule: i.value,
+              recordedAt: i.timestamp,
+              recordedBy: i.authorId,
+            ))
+        .toList();
+    final allergies = items(encounterId)
+        .where((i) => i.category == ItemCategory.allergy)
+        .map((i) => i.value)
+        .toList();
+    final fresh = MedicationReconciliationEngine.reconcile(
+      encounterId: encounterId,
+      entries: [...encSources, ...ledgerMeds],
+      allergies: allergies,
+      egfr: egfr,
+      ageYears: ageYears,
+    );
+    final existingById = {for (final d in medDiscrepancies) d.id: d};
+    for (final d in fresh) {
+      existingById.putIfAbsent(d.id, () => d);
+    }
+    medDiscrepancies
+      ..clear()
+      ..addAll(existingById.values);
+    log('med-rec-run', encounterId, '${fresh.length} discrepancy/safety items evaluated');
+    await commit();
+    return medDiscrepancies.where((d) => d.encounterId == encounterId).toList();
+  }
+
+  Future<void> resolveMedDiscrepancy(String id, String resolution) async {
+    Rbac.require(user.role, Permission.verifyEntry);
+    final d = medDiscrepancies.firstWhere((e) => e.id == id);
+    d.resolution = resolution.trim();
+    d.resolvedBy = user.id;
+    d.resolvedAt = DateTime.now();
+    log('med-discrepancy-resolved', id, d.resolution);
+    await commit();
+  }
+
+  Future<PatientCommunication> recordPatientCommunication({
+    required String encounterId,
+    required CommType type,
+    required String languageCode,
+    required String englishText,
+    required String translatedText,
+    String? teachBackQuestion,
+  }) async {
+    Rbac.require(user.role, Permission.addEntry);
+    final c = PatientCommunication(
+      id: _uuid.v4(),
+      encounterId: encounterId,
+      type: type,
+      languageCode: languageCode,
+      englishText: englishText.trim(),
+      translatedText: translatedText.trim(),
+      teachBackQuestion: (teachBackQuestion == null || teachBackQuestion.trim().isEmpty)
+          ? PatientCommunication.defaultTeachBack(type)
+          : teachBackQuestion.trim(),
+      createdBy: user.id,
+      createdAt: DateTime.now(),
+    );
+    patientComms.add(c);
+    log('patient-comm-created', c.id, '${type.label} ($languageCode)');
+    await commit();
+    return c;
+  }
+
+  Future<void> updatePatientCommunicationStatus(
+    String id,
+    CommDeliveryStatus status, {
+    bool? teachBackPassed,
+    String? note,
+  }) async {
+    Rbac.require(user.role, Permission.addEntry);
+    final c = patientComms.firstWhere((e) => e.id == id);
+    c.status = status;
+    if (teachBackPassed != null) c.teachBackPassed = teachBackPassed;
+    if (note != null) c.statusNote = note;
+    log('patient-comm-updated', id, '${status.name} teachBack=${c.teachBackPassed}');
+    await commit();
+  }
+
+  Future<IntegrationMessage> logIntegrationMessage({
+    required IntegrationType type,
+    required String endpoint,
+    required String summary,
+    required MessageDeliveryState state,
+    String? idempotencyKey,
+    String? errorDetail,
+  }) async {
+    final key = idempotencyKey ?? '${type.name}_${endpoint}_${summary.hashCode}';
+    final existing = integrationMessages.where((m) => m.idempotencyKey == key).toList();
+    if (existing.isNotEmpty) {
+      // Duplicate-safe guard: update state instead of triggering duplicate clinical actions.
+      existing.first.state = state;
+      existing.first.timestamp = DateTime.now();
+      existing.first.errorDetail = errorDetail;
+      log('integration-deduped', existing.first.id, '${type.label} -> ${state.name}');
+      await commit();
+      return existing.first;
+    }
+    final msg = IntegrationMessage(
+      id: _uuid.v4(),
+      idempotencyKey: key,
+      type: type,
+      endpoint: endpoint,
+      summary: summary,
+      state: state,
+      timestamp: DateTime.now(),
+      errorDetail: errorDetail,
+    );
+    integrationMessages.add(msg);
+    log('integration-logged', msg.id, '${type.label} ${state.name}');
+    await commit();
+    return msg;
+  }
+
+  Future<void> retryIntegrationMessage(String id) async {
+    final msg = integrationMessages.firstWhere((m) => m.id == id);
+    msg.retryCount += 1;
+    msg.timestamp = DateTime.now();
+    // Safe retry transitions to delivered (awaiting remote ACK) — never falsely confirmed.
+    msg.state = MessageDeliveryState.delivered;
+    msg.errorDetail = 'Retry #${msg.retryCount} dispatched with idempotency key ${msg.idempotencyKey} — awaiting remote ACK.';
+    log('integration-retried', msg.id, 'retry #${msg.retryCount}');
+    await commit();
+  }
+
+  Future<void> confirmIntegrationMessage(String id) async {
+    final msg = integrationMessages.firstWhere((m) => m.id == id);
+    msg.state = MessageDeliveryState.acknowledged;
+    msg.timestamp = DateTime.now();
+    msg.errorDetail = null;
+    log('integration-acknowledged', msg.id, msg.endpoint);
     await commit();
   }
 }

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,6 +10,8 @@ import '../core/conversational_assistant.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
 import '../core/safety_engine.dart';
+import '../core/voice_briefing.dart';
+import 'voice_briefing_sheet.dart';
 
 class AssistantScreen extends StatefulWidget {
   const AssistantScreen({
@@ -34,15 +35,16 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final _memory = CaseMemory();
   final _messages = <AssistantMessage>[];
   final _stt = SpeechToText();
-  final _tts = FlutterTts();
+  final _voiceEngine = VoiceBriefingEngine();
 
   late AssistantMode _mode = widget.initialMode;
   ClinicalDocType _docType = ClinicalDocType.soap;
   String? _encounterId;
   bool _busy = false;
   bool _listening = false;
-  bool _voiceReply = false;
   bool _sttAvailable = false;
+
+  VoiceBriefingPreferences get _voicePrefs => widget.state.settings.voiceBriefing;
 
   @override
   void initState() {
@@ -76,7 +78,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
   void dispose() {
     _input.dispose();
     _scroll.dispose();
-    _tts.stop();
+    _voiceEngine.stop();
+    _voiceEngine.dispose();
     super.dispose();
   }
 
@@ -169,10 +172,25 @@ class _AssistantScreenState extends State<AssistantScreen> {
     });
     _scrollToBottom();
 
-    if (_voiceReply) {
-      await _tts.stop();
-      await _tts.speak(reply.text.length > 600 ? '${reply.text.substring(0, 600)}...' : reply.text);
+    final shouldSpeak = _voicePrefs.autoSpeakAssistant ||
+        (reply.isUrgentEscalation && _voicePrefs.autoSpeakCriticalAlerts);
+    if (shouldSpeak) {
+      await _speakMessage(reply);
     }
+  }
+
+  Future<void> _speakMessage(AssistantMessage msg) async {
+    await _voiceEngine.speakBriefing(
+      text: msg.text,
+      prefs: _voicePrefs,
+      urgency: msg.isUrgentEscalation ? BriefingUrgency.critical : BriefingUrgency.routine,
+      patientContext: _activePatient?.fullName,
+    );
+  }
+
+  Future<void> _openVoiceSettings() async {
+    await showVoiceBriefingSheet(context, state: widget.state, engine: _voiceEngine);
+    if (mounted) setState(() {});
   }
 
   void _scrollToBottom() {
@@ -270,11 +288,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
             onPressed: _openCalculators,
           ),
           IconButton(
-            tooltip: _voiceReply ? 'Voice read-aloud ON' : 'Voice read-aloud OFF',
-            icon: Icon(_voiceReply ? Icons.volume_up : Icons.volume_off_outlined),
-            onPressed: () {
-              setState(() => _voiceReply = !_voiceReply);
-              if (!_voiceReply) _tts.stop();
+            tooltip: 'Voice Briefing Persona, Language & Style',
+            icon: const Icon(Icons.record_voice_over_outlined),
+            onPressed: _openVoiceSettings,
+          ),
+          IconButton(
+            tooltip: _voicePrefs.autoSpeakAssistant ? 'Auto voice briefing ON' : 'Auto voice briefing OFF',
+            icon: Icon(_voicePrefs.autoSpeakAssistant ? Icons.volume_up : Icons.volume_off_outlined),
+            onPressed: () async {
+              final next = !_voicePrefs.autoSpeakAssistant;
+              await widget.state.updateSettings(
+                (s) => s.voiceBriefing = s.voiceBriefing.copyWith(autoSpeakAssistant: next),
+              );
+              if (!next) await _voiceEngine.stop();
+              if (mounted) setState(() {});
             },
           ),
         ],
@@ -330,6 +357,48 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 ),
               ],
             ),
+          ),
+
+          // Voice Briefing persona, language & style quick bar
+          ListenableBuilder(
+            listenable: Listenable.merge([widget.state, _voiceEngine]),
+            builder: (context, _) {
+              final vp = _voicePrefs;
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                color: cs.secondaryContainer.withValues(alpha: 0.35),
+                child: Row(
+                  children: [
+                    Icon(Icons.record_voice_over, size: 16, color: cs.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: InkWell(
+                        onTap: _openVoiceSettings,
+                        child: Text(
+                          'Voice: ${vp.persona.shortLabel} · ${vp.languageDisplay} · ${vp.languageStyle}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                    if (_voiceEngine.isSpeaking)
+                      TextButton.icon(
+                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        icon: const Icon(Icons.stop_circle_outlined, size: 16),
+                        label: const Text('Stop', style: TextStyle(fontSize: 11)),
+                        onPressed: _voiceEngine.stop,
+                      )
+                    else
+                      TextButton(
+                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        onPressed: _openVoiceSettings,
+                        child: const Text('Persona & Language', style: TextStyle(fontSize: 11)),
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
 
           // 5-Mode Selector (Modes A-E)
@@ -420,6 +489,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   message: m,
                   onApproveDraft: _approveDraft,
                   onConfirmTask: _confirmProposedTask,
+                  onSpeak: m.isDoctor ? null : () => _speakMessage(m),
                 );
               },
             ),
@@ -502,11 +572,13 @@ class _MessageBubble extends StatelessWidget {
     required this.message,
     required this.onApproveDraft,
     required this.onConfirmTask,
+    this.onSpeak,
   });
 
   final AssistantMessage message;
   final Future<void> Function(ClinicalDocumentDraft) onApproveDraft;
   final Future<void> Function(ProposedTaskAction) onConfirmTask;
+  final Future<void> Function()? onSpeak;
 
   @override
   Widget build(BuildContext context) {
@@ -536,13 +608,27 @@ class _MessageBubble extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  message.isDoctor ? 'Clinician' : 'ClinicBridge AI · ${message.mode.label}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: message.isUrgentEscalation ? Colors.red.shade800 : cs.onSurfaceVariant,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        message.isDoctor ? 'Clinician' : 'ClinicBridge AI · ${message.mode.label}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: message.isUrgentEscalation ? Colors.red.shade800 : cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    if (onSpeak != null)
+                      IconButton(
+                        tooltip: 'Play Voice Briefing',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        icon: const Icon(Icons.volume_up_outlined, size: 18),
+                        onPressed: onSpeak,
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 6),
                 SelectableText(message.text, style: const TextStyle(height: 1.38)),

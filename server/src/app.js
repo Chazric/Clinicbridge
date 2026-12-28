@@ -1,8 +1,9 @@
 import express from 'express';
 import { HttpError, MAX_SEATS, PLANS, TRIAL_DAYS } from './billing.js';
-import { cancelPage, donePage, errorPage, managePage, pricingPage } from './pages.js';
+import { cancelPage, donePage, errorPage, managePage, pricingPage, voicePage } from './pages.js';
+import { createVoiceService, normalizeScope } from './voice.js';
 
-export function buildApp({ billing, log = console, rateLimit = 30, rateWindowMs = 60_000 }) {
+export function buildApp({ billing, voice = createVoiceService(), log = console, rateLimit = 30, rateWindowMs = 60_000 }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -16,21 +17,23 @@ export function buildApp({ billing, log = console, rateLimit = 30, rateWindowMs 
     res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
     res.set(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://checkout.stripe.com; form-action 'self' https://checkout.stripe.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' https://checkout.stripe.com; form-action 'self' https://checkout.stripe.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
     );
     next();
   });
-  app.use('/v1/billing', (_req, res, next) => {
+  app.use(['/v1/billing', '/v1/voice'], (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  app.use('/v1/billing', express.json({ limit: '4kb' }));
+  app.use('/v1/voice', express.json({ limit: '16kb' }));
   app.use(express.json({ limit: '4kb' }));
 
   const hits = new Map();
-  app.use('/v1/billing', (req, res, next) => {
-    if (req.method !== 'POST') return next();
+  app.use(['/v1/billing', '/v1/voice'], (req, res, next) => {
+    if (req.method !== 'POST' && req.method !== 'PUT') return next();
     const now = Date.now();
-    const key = req.ip ?? 'unknown';
+    const key = `${req.baseUrl}:${req.ip ?? 'unknown'}`;
     const h = hits.get(key);
     if (!h || now - h.start > rateWindowMs) hits.set(key, { start: now, n: 1 });
     else if (++h.n > rateLimit) return res.status(429).json({ error: 'too many requests' });
@@ -38,16 +41,23 @@ export function buildApp({ billing, log = console, rateLimit = 30, rateWindowMs 
     next();
   });
 
-  const wrap = (fn) => async (req, res, next) => { try { res.json(await fn(req.body ?? {})); } catch (e) { next(e); } };
+  const wrap = (fn) => async (req, res, next) => { try { res.json(await fn(req.body ?? {}, req)); } catch (e) { next(e); } };
 
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
   app.get('/', (_req, res) => res.type('html').send(pricingPage()));
   app.get('/manage', (_req, res) => res.type('html').send(managePage()));
+  app.get('/voice', (_req, res) => res.type('html').send(voicePage()));
   app.get('/v1/billing/config', (_req, res) => res.json({ plans: PLANS, trial_days: TRIAL_DAYS, max_seats: MAX_SEATS }));
   app.post('/v1/billing/checkout', wrap((b) => billing.checkout(b)));
   app.post('/v1/billing/activate', wrap((b) => billing.activate(b)));
   app.post('/v1/billing/deactivate', wrap((b) => billing.deactivate(b)));
   app.post('/v1/billing/portal', wrap((b) => billing.portal(b)));
+
+  // Multilingual Voice Briefing & Alert API (RLS-scoped by clinic/user, zero data retention)
+  app.get('/v1/voice/catalog', (_req, res) => res.json(voice.getCatalog()));
+  app.get('/v1/voice/preferences', (req, res) => res.json(voice.getPreferences(normalizeScope(req))));
+  app.put('/v1/voice/preferences', wrap((b, req) => voice.updatePreferences(normalizeScope(req), b)));
+  app.post('/v1/voice/briefing', wrap((b, req) => voice.generateBriefing(normalizeScope(req), b)));
   app.get('/billing/done', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {

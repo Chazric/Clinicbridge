@@ -4,6 +4,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/app_state.dart';
 import '../core/command_center.dart';
 import '../core/safety_engine.dart';
+import '../core/voice_briefing.dart';
+import 'voice_briefing_sheet.dart';
 
 /// Unified Clinic Hub (Small Clinics / Outpatient) & Hospital Command Center (Inpatient).
 class CommandCenterScreen extends StatefulWidget {
@@ -16,13 +18,38 @@ class CommandCenterScreen extends StatefulWidget {
 
 class _CommandCenterScreenState extends State<CommandCenterScreen> {
   final _guidelineQuery = TextEditingController();
+  final _voiceEngine = VoiceBriefingEngine();
   List<EvidenceSource> _liveResults = const [];
   bool _searchingLive = false;
 
   @override
   void dispose() {
     _guidelineQuery.dispose();
+    _voiceEngine.stop();
+    _voiceEngine.dispose();
     super.dispose();
+  }
+
+  Future<void> _speakSafetyRadar(List<PredictiveSafetyWarning> warnings) async {
+    final prefs = widget.state.settings.voiceBriefing;
+    if (warnings.isEmpty) {
+      await _voiceEngine.speakBriefing(
+        text: 'No active predictive safety warnings. All tracked responsibilities are on schedule.',
+        prefs: prefs,
+        urgency: BriefingUrgency.routine,
+      );
+      return;
+    }
+    final hasCritical = warnings.any((w) => w.priority == SafetyPriority.critical);
+    final summary = warnings
+        .take(4)
+        .map((w) => '${w.priority.label}: ${w.patientName ?? w.affectedWorkflow}. ${w.trigger}. ${w.outstandingAction}')
+        .join(' ');
+    await _voiceEngine.speakBriefing(
+      text: summary,
+      prefs: prefs,
+      urgency: hasCritical ? BriefingUrgency.critical : BriefingUrgency.high,
+    );
   }
 
   Future<void> _searchPubMed() async {
@@ -57,6 +84,20 @@ class _CommandCenterScreenState extends State<CommandCenterScreen> {
             appBar: AppBar(
               title: Text(setting.hubTitle),
               actions: [
+                IconButton(
+                  tooltip: 'Read Safety Radar Voice Briefing',
+                  icon: const Icon(Icons.campaign_outlined),
+                  onPressed: () => _speakSafetyRadar(warnings),
+                ),
+                IconButton(
+                  tooltip: 'Voice Briefing Persona & Language',
+                  icon: const Icon(Icons.record_voice_over_outlined),
+                  onPressed: () => showVoiceBriefingSheet(
+                    context,
+                    state: widget.state,
+                    engine: _voiceEngine,
+                  ),
+                ),
                 TextButton.icon(
                   icon: Icon(setting == CareSetting.smallClinic ? Icons.local_hospital_outlined : Icons.medical_services_outlined),
                   label: Text(setting == CareSetting.smallClinic ? 'Switch to Hospital' : 'Switch to Clinic'),

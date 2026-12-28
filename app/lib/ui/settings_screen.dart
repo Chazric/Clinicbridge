@@ -9,8 +9,10 @@ import '../core/iap_service.dart';
 import '../core/rbac.dart';
 import '../core/safety_engine.dart';
 import '../core/vault.dart';
+import '../core/voice_briefing.dart';
 import 'common.dart';
 import 'subscription_screen.dart';
+import 'voice_briefing_sheet.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -49,6 +51,20 @@ class SettingsScreen extends StatelessWidget {
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AuditScreen())),
             ),
             const Divider(),
+            ListTile(
+              leading: const Icon(Icons.record_voice_over_outlined),
+              title: const Text('AI Doctor voice briefings & alerts'),
+              subtitle: Text(
+                '${s.settings.voiceBriefing.persona.label} · ${s.settings.voiceBriefing.languageDisplay} · ${s.settings.voiceBriefing.languageStyle}',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final engine = VoiceBriefingEngine();
+                await showVoiceBriefingSheet(context, state: s, engine: engine);
+                await engine.stop();
+                engine.dispose();
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.apartment_outlined),
               title: const Text('Care setting'),

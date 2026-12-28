@@ -10,6 +10,7 @@ import 'ledger.dart';
 import 'models.dart';
 import 'rbac.dart';
 import 'safety_engine.dart';
+import 'voice_briefing.dart';
 import 'workflow_intel.dart';
 
 typedef Persist = Future<void> Function(Map<String, dynamic> snapshot);
@@ -27,6 +28,7 @@ class AppSettings {
     this.appleSubscriptionActive = false,
     this.careSetting = CareSetting.smallClinic,
     this.jurisdiction = ClinicalJurisdiction.us,
+    this.voiceBriefing = const VoiceBriefingPreferences(),
     String? deviceId,
   }) : deviceId = deviceId == null || deviceId.isEmpty ? newDeviceId() : deviceId;
 
@@ -53,6 +55,9 @@ class AppSettings {
   /// Jurisdiction for versioned clinical practice guidelines.
   ClinicalJurisdiction jurisdiction;
 
+  /// Multilingual Voice Briefing & Alert preferences for the AI Assistant Doctor.
+  VoiceBriefingPreferences voiceBriefing;
+
   /// Random per-install id; the only device identifier sent to the licence server.
   String deviceId;
 
@@ -68,6 +73,7 @@ class AppSettings {
         'appleSubscriptionActive': appleSubscriptionActive,
         'careSetting': careSetting.name,
         'jurisdiction': jurisdiction.name,
+        'voiceBriefing': voiceBriefing.toJson(),
         'deviceId': deviceId,
       };
 
@@ -86,6 +92,7 @@ class AppSettings {
           (g) => g.name == j['jurisdiction'],
           orElse: () => ClinicalJurisdiction.us,
         ),
+        voiceBriefing: VoiceBriefingPreferences.fromJson(j['voiceBriefing'] as Map<String, dynamic>?),
         deviceId: j['deviceId'] as String?,
       );
 }

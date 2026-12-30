@@ -628,6 +628,31 @@ class AppState extends ChangeNotifier {
     await commit();
   }
 
+  /// Asks the server to verify this ClinicBridge AI purchase and return Apple's PICC discount page.
+  Future<Uri> piccDiscountLink({required String plan, String? transaction}) async {
+    final r = await _transport('/v1/picc/discount', {
+      'plan': plan,
+      if (transaction != null && transaction.isNotEmpty)
+        'transaction': transaction
+      else
+        'licence_key': settings.licenceKey,
+    });
+    final link = Uri.tryParse('${r['url']}');
+    if (link == null || link.scheme != 'https' || link.host != 'apps.apple.com') {
+      throw LicenceException('The discount link was not valid.');
+    }
+    return link;
+  }
+
+  /// Applies the store's current answer, so expired and refunded subscriptions lock again.
+  Future<void> applyStoreSubscription(String? productId) async {
+    if (productId == null) {
+      if (settings.appleSubscriptionActive) await clearAppleSubscription();
+    } else if (!settings.appleSubscriptionActive || settings.appleSubscriptionProductId != productId) {
+      await activateAppleSubscription(productId);
+    }
+  }
+
   /// Clears a locally stored App Store subscription entitlement.
   Future<void> clearAppleSubscription() async {
     settings

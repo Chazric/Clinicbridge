@@ -16,6 +16,15 @@ services:
         sync: false
       - key: PUBLIC_BASE_URL
         sync: false
+      # ClinicBridge PICC 30% discount (closed until all four are set)
+      - key: DATABASE_URL
+        sync: false
+      - key: APPLE_IAP_KEY_ID
+        sync: false
+      - key: APPLE_IAP_ISSUER_ID
+        sync: false
+      - key: APPLE_IAP_PRIVATE_KEY
+        sync: false
       # Optional neural TTS providers for /v1/voice/briefing (when unset, server falls back cleanly to device_tts)
       - key: ELEVENLABS_API_KEY
         sync: false

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:in_app_purchase_android/in_app_purchase_android.dart';
+import 'package:in_app_purchase_storekit/store_kit_2_wrappers.dart';
 
 const clinicBridgeProMonthlyId = 'com.redreishi.clinicbridge.pro.monthly';
 const clinicBridgeProAnnualId = 'com.redreishi.clinicbridge.pro.annual';
@@ -10,14 +12,48 @@ const clinicBridgeSubscriptionIds = {
   clinicBridgeProAnnualId,
 };
 
+/// A subscription the store says is active right now. On iOS, [proof] is Apple's signed transaction.
+class ActiveSubscription {
+  const ActiveSubscription(this.productId, this.proof);
+
+  final String productId;
+  final String proof;
+}
+
+typedef SubscriptionLookup = Future<ActiveSubscription?> Function();
+
+/// Expired, refunded and revoked subscriptions are not in the store's current list.
+Future<ActiveSubscription?> lookUpActiveSubscription() async {
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
+    for (final t in await SK2Transaction.currentEntitlements()) {
+      if (clinicBridgeSubscriptionIds.contains(t.productId)) return ActiveSubscription(t.productId, t.receiptData ?? '');
+    }
+    return null;
+  }
+  final android = InAppPurchase.instance.getPlatformAddition<InAppPurchaseAndroidPlatformAddition>();
+  final response = await android.queryPastPurchases();
+  if (response.error != null) throw StateError(response.error!.message);
+  for (final p in response.pastPurchases) {
+    if (clinicBridgeSubscriptionIds.contains(p.productID) && p.status != PurchaseStatus.pending) {
+      return ActiveSubscription(p.productID, p.verificationData.serverVerificationData);
+    }
+  }
+  return null;
+}
+
 /// StoreKit 2 / App Store & Google Play subscription manager.
 class IapService extends ChangeNotifier {
   IapService({
-    required this.onEntitled,
+    required this.onSubscriptionChecked,
+    this.lookup = lookUpActiveSubscription,
+    this.retryDelay = const Duration(seconds: 2),
     InAppPurchase? iap,
   }) : _iap = iap; // ignore: prefer_initializing_formals
 
-  final Future<void> Function(String productId) onEntitled;
+  /// Receives the active product id, or null when no subscription is active.
+  final Future<void> Function(String? productId) onSubscriptionChecked;
+  final SubscriptionLookup lookup;
+  final Duration retryDelay;
   final InAppPurchase? _iap;
 
   StreamSubscription<List<PurchaseDetails>>? _sub;
@@ -35,6 +71,22 @@ class IapService extends ChangeNotifier {
       if (p.id == id) return p;
     }
     return null;
+  }
+
+  /// Matches local access to the store. If the store cannot be read, access is left unchanged.
+  Future<ActiveSubscription?> syncSubscription({bool retryIfMissing = false}) async {
+    try {
+      var active = await lookup();
+      if (active == null && retryIfMissing) {
+        await Future<void>.delayed(retryDelay);
+        active = await lookup();
+      }
+      await onSubscriptionChecked(active?.productId);
+      return active;
+    } catch (e) {
+      debugPrint('Subscription check failed: $e');
+      return null;
+    }
   }
 
   Future<void> initialize() async {
@@ -138,10 +190,13 @@ class IapService extends ChangeNotifier {
         case PurchaseStatus.purchased:
         case PurchaseStatus.restored:
           if (clinicBridgeSubscriptionIds.contains(p.productID)) {
-            await onEntitled(p.productID);
-            statusMessage = p.status == PurchaseStatus.restored
-                ? 'Subscription restored.'
-                : 'ClinicBridge Pro subscription activated.';
+            // Refunds also arrive as "purchased", so ask the store what is active.
+            final active = await syncSubscription(retryIfMissing: true);
+            statusMessage = active == null
+                ? null
+                : p.status == PurchaseStatus.restored
+                    ? 'Subscription restored.'
+                    : 'ClinicBridge Pro subscription activated.';
           }
           purchasePending = false;
           errorMessage = null;

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -25,6 +26,26 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       if (!iap.available && !iap.loading) {
         iap.initialize();
       }
+    });
+  }
+
+  Future<void> _openPiccDiscount() async {
+    final svc = Services.of(context);
+    final plan = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Choose a ClinicBridge PICC plan'),
+        children: [
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'monthly'), child: const Text('Monthly')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'annual'), child: const Text('Annual')),
+        ],
+      ),
+    );
+    if (plan == null || !mounted) return;
+    await guarded(context, () async {
+      final active = await svc.iap.syncSubscription();
+      final link = await svc.state.piccDiscountLink(plan: plan, transaction: active?.proof);
+      await launchUrl(link, mode: LaunchMode.externalApplication);
     });
   }
 
@@ -146,6 +167,15 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                   ],
                 ],
               ),
+              if (s.licensed && defaultTargetPlatform == TargetPlatform.iOS)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.local_offer_outlined, color: brandTeal),
+                    title: const Text('Get ClinicBridge PICC for 30% off'),
+                    subtitle: const Text('A separate app. We verify your subscription, then Apple applies the discount.'),
+                    onTap: _openPiccDiscount,
+                  ),
+                ),
               const SizedBox(height: 8),
               Text(
                 'Payment will be charged to your Apple Account at confirmation of purchase after the 14-day free trial. '

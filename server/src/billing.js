@@ -160,6 +160,15 @@ export function createBilling({ stripe, baseUrl, signer, now = () => Date.now() 
       return { ok: true, devices_used: devices.length };
     },
 
+    /** Account and status for an active licence key, or null. */
+    async subscriber(licence_key) {
+      const key = normalizeKey(licence_key);
+      requireInput(key);
+      const c = await findCustomer(key);
+      const lic = c && await licenceFor(c);
+      return lic && lic.status !== 'inactive' ? { account: accountHash(key), status: lic.status } : null;
+    },
+
     async portal({ licence_key }) {
       const key = normalizeKey(licence_key);
       requireInput(key);

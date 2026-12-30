@@ -1,9 +1,10 @@
 import express from 'express';
 import { HttpError, MAX_SEATS, PLANS, TRIAL_DAYS } from './billing.js';
 import { cancelPage, donePage, errorPage, managePage, pricingPage, voicePage } from './pages.js';
+import { createPiccDiscount } from './picc.js';
 import { createVoiceService, normalizeScope } from './voice.js';
 
-export function buildApp({ billing, voice = createVoiceService(), log = console, rateLimit = 30, rateWindowMs = 60_000 }) {
+export function buildApp({ billing, voice = createVoiceService(), picc = createPiccDiscount({ codes: null }), log = console, rateLimit = 30, rateWindowMs = 60_000 }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -21,16 +22,16 @@ export function buildApp({ billing, voice = createVoiceService(), log = console,
     );
     next();
   });
-  app.use(['/v1/billing', '/v1/voice'], (_req, res, next) => {
+  app.use(['/v1/billing', '/v1/voice', '/v1/picc'], (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
   app.use('/v1/billing', express.json({ limit: '4kb' }));
-  app.use('/v1/voice', express.json({ limit: '16kb' }));
+  app.use(['/v1/voice', '/v1/picc'], express.json({ limit: '16kb' }));
   app.use(express.json({ limit: '4kb' }));
 
   const hits = new Map();
-  app.use(['/v1/billing', '/v1/voice'], (req, res, next) => {
+  app.use(['/v1/billing', '/v1/voice', '/v1/picc'], (req, res, next) => {
     if (req.method !== 'POST' && req.method !== 'PUT') return next();
     const now = Date.now();
     const key = `${req.baseUrl}:${req.ip ?? 'unknown'}`;
@@ -52,6 +53,8 @@ export function buildApp({ billing, voice = createVoiceService(), log = console,
   app.post('/v1/billing/activate', wrap((b) => billing.activate(b)));
   app.post('/v1/billing/deactivate', wrap((b) => billing.deactivate(b)));
   app.post('/v1/billing/portal', wrap((b) => billing.portal(b)));
+
+  app.post('/v1/picc/discount', wrap((b) => picc.claim(b)));
 
   // Multilingual Voice Briefing & Alert API (RLS-scoped by clinic/user, zero data retention)
   app.get('/v1/voice/catalog', (_req, res) => res.json(voice.getCatalog()));

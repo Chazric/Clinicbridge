@@ -58,7 +58,7 @@ class _ClinicBridgeAppState extends State<ClinicBridgeApp> with WidgetsBindingOb
   bool _locked = true;
   DateTime? _backgroundedAt;
   final _translator = OnDeviceTranslation();
-  late final IapService _iap = IapService(onEntitled: widget.state.activateAppleSubscription);
+  late final IapService _iap = IapService(onSubscriptionChecked: widget.state.applyStoreSubscription);
 
   @override
   void initState() {
@@ -66,6 +66,7 @@ class _ClinicBridgeAppState extends State<ClinicBridgeApp> with WidgetsBindingOb
     WidgetsBinding.instance.addObserver(this);
     widget.state.applyRetention();
     unawaited(_iap.initialize());
+    unawaited(_iap.syncSubscription());
   }
 
   @override
@@ -80,6 +81,7 @@ class _ClinicBridgeAppState extends State<ClinicBridgeApp> with WidgetsBindingOb
     if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden) {
       _backgroundedAt ??= DateTime.now();
     } else if (s == AppLifecycleState.resumed) {
+      unawaited(_iap.syncSubscription());
       final t = _backgroundedAt;
       _backgroundedAt = null;
       if (t != null && DateTime.now().difference(t).inMinutes >= widget.state.settings.autoLockMinutes) _lock();
